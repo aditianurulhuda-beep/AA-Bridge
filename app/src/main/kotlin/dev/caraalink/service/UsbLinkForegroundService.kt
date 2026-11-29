@@ -89,8 +89,6 @@ class UsbLinkForegroundService : Service() {
     private var carPort: Int = CarHello.PORT
     private var wirelessStreamed = false
     private var wirelessTimeout: Runnable? = null
-    private var reconnectRunnable: Runnable? = null
-    private var reconnectUntil = 0L
 
     private val stateListener: (ConnectionSnapshot) -> Unit = {
         updateNotification(it)
@@ -406,12 +404,11 @@ class UsbLinkForegroundService : Service() {
                     connectingTo = match.device.address
                     val found = target.copy(name = match.device.name)
                     wirelessTarget = found
-                    val reconnecting = reconnectUntil > 0
                     ConnectionStateHolder.update {
-                        it.copy(wireless = if (reconnecting) WirelessPhase.RECONNECTING else WirelessPhase.CONNECTING, suggestion = null, target = found)
+                        it.copy(wireless = WirelessPhase.CONNECTING, suggestion = null, target = found)
                     }
                     wirelessLink?.connect(match.device.address)
-                    if (!reconnecting) armWirelessTimeout(CONNECT_TIMEOUT_MS) { onAttemptFailed() }
+                    armWirelessTimeout(CONNECT_TIMEOUT_MS) { onAttemptFailed() }
                 }
                 is CarMatch.SameName -> ConnectionStateHolder.update { it.copy(suggestion = match.device) }
                 CarMatch.None -> {}
@@ -433,12 +430,8 @@ class UsbLinkForegroundService : Service() {
                 endWireless(WirelessPhase.IDLE)
                 return
             }
-            wirelessLog.log("link lost -- reconnecting for up to ${RECONNECT_WINDOW_MS / 1000}s")
-            reconnectUntil = android.os.SystemClock.elapsedRealtime() + RECONNECT_WINDOW_MS
-            ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.RECONNECTING) }
-            startWirelessSession()
-            wirelessLink?.scan()
-            armWirelessTimeout(RECONNECT_WINDOW_MS) { endWireless(WirelessPhase.IDLE) }
+            wirelessLog.log("wireless group lost; end session, user can tap Connect again")
+            endWireless(WirelessPhase.IDLE)
         }
 
         override fun onWifiOff() = endWireless(WirelessPhase.WIFI_OFF)
@@ -470,7 +463,6 @@ class UsbLinkForegroundService : Service() {
         host: String,
         local: InetAddress?,
         ports: List<Int> = listOf(CarHello.PORT),
-        onFailed: (() -> Unit)? = null,
     ) {
         Thread({
             val before = SocketTransport.accepted
@@ -492,31 +484,20 @@ class UsbLinkForegroundService : Service() {
             // NOT open outbound streams: only a real connect-back counts.
             handler.post {
                 if (carHost?.first != host) return@post
-                if (onFailed != null) onFailed() else onAttemptFailed()
+                onAttemptFailed()
             }
         }, "car-hello").start()
     }
 
-    /** Gives up, or inside the reconnect window drops the attempt and scans again. */
+    /** Connect or hello timed out — give up and let the user tap Connect again. */
     private fun onAttemptFailed() {
-        val phase = afterFailedAttempt(reconnectUntil, android.os.SystemClock.elapsedRealtime())
-        if (phase != null) {
-            endWireless(phase)
-            return
-        }
-        wirelessLog.log("attempt failed -- scanning again inside the reconnect window")
-        connectingTo = null
-        carHost = null
-        wirelessLink?.disconnect()
-        wirelessLink?.scan()
+        wirelessLog.log("attempt failed")
+        endWireless(WirelessPhase.FAILED)
     }
 
     private fun onWirelessStreaming() {
         val target = wirelessTarget ?: return
         cancelWirelessTimeout()
-        reconnectRunnable?.let { handler.removeCallbacks(it) }
-        reconnectRunnable = null
-        reconnectUntil = 0L
         wirelessStreamed = true
         // A LAN address is only valid for the current network; remembering it
         // would make the next drive scan Wi-Fi Direct for a stale IP.
@@ -526,9 +507,9 @@ class UsbLinkForegroundService : Service() {
     }
 
     /**
-     * A wireless transport died. Re-open a session and, if this drive already
-     * streamed, keep trying for [RECONNECT_WINDOW_MS] instead of giving up on
-     * the first "No route to host" (a Wi-Fi blip usually lasts seconds).
+     * A wireless transport died. End the session cleanly — the XL7 head unit
+     * closes its mirror ports after a disconnect, so there is no point
+     * auto-reconnecting. The user taps "Connect without a cable" again.
      */
     private fun onWirelessSessionEnded(reason: String) {
         session = null
@@ -546,47 +527,7 @@ class UsbLinkForegroundService : Service() {
             return
         }
 
-        // A LAN car can connect in without discovery ever seeing it; use the
-        // address from the socket itself so the hello can be re-sent.
-        val host = carHost?.first ?: SocketTransport.lastCarAddress
-        reconnectUntil = android.os.SystemClock.elapsedRealtime() + RECONNECT_WINDOW_MS
-        ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.RECONNECTING) }
-        armWirelessTimeout(RECONNECT_WINDOW_MS) { endWireless(WirelessPhase.IDLE) }
-        if (host == null) {
-            wirelessLog.log("no car address to re-hello; waiting for connect-back")
-            startWirelessSession()
-        } else {
-            val local = carHost?.second
-            carHost = host to local
-            // The head unit needs a moment after a dropped session before its
-            // hello port opens again. Retry the same address with backoff
-            // instead of a single attempt plus a full re-scan.
-            scheduleReconnect(host, local, 0)
-        }
-    }
-
-    /** Retry hello at increasing intervals inside [RECONNECT_WINDOW_MS]. */
-    private fun scheduleReconnect(host: String, local: InetAddress?, attempt: Int) {
-        val delays = longArrayOf(10_000L, 10_000L, 15_000L, 20_000L, 30_000L)
-        if (attempt >= delays.size) {
-            wirelessLog.log("reconnect: attempts exhausted for $host")
-            endWireless(WirelessPhase.IDLE)
-            return
-        }
-        reconnectRunnable?.let { handler.removeCallbacks(it) }
-        val delay = delays[attempt]
-        wirelessLog.log("reconnect attempt ${attempt + 1} in ${delay / 1000}s -> $host")
-        val runnable = Runnable {
-            reconnectRunnable = null
-            if (stopping || reconnectUntil <= 0 || android.os.SystemClock.elapsedRealtime() >= reconnectUntil) return@Runnable
-            if (ConnectionStateHolder.snapshot.phase == ConnectionPhase.STREAMING) return@Runnable
-            startWirelessSession()
-            sendHello(host, local, listOf(carPort, CarHello.PORT).distinct()) {
-                scheduleReconnect(host, local, attempt + 1)
-            }
-        }
-        reconnectRunnable = runnable
-        handler.postDelayed(runnable, delay)
+        endWireless(WirelessPhase.IDLE)
     }
 
     private fun endWireless(phase: WirelessPhase) {
@@ -608,7 +549,6 @@ class UsbLinkForegroundService : Service() {
         wirelessTarget = null
         connectingTo = null
         carHost = null
-        reconnectUntil = 0L
     }
 
     private fun armWirelessTimeout(ms: Long, onTimeout: () -> Unit) {
@@ -621,8 +561,6 @@ class UsbLinkForegroundService : Service() {
     private fun cancelWirelessTimeout() {
         wirelessTimeout?.let { handler.removeCallbacks(it) }
         wirelessTimeout = null
-        reconnectRunnable?.let { handler.removeCallbacks(it) }
-        reconnectRunnable = null
     }
 
     private fun notifyOpenToReconnect() {
@@ -781,7 +719,6 @@ class UsbLinkForegroundService : Service() {
         private const val OPEN_TO_RECONNECT_ID = 4
         private const val SEARCH_TIMEOUT_MS = 30_000L
         private const val CONNECT_TIMEOUT_MS = 30_000L
-        private const val RECONNECT_WINDOW_MS = 120_000L
         private const val HELLO_WAIT_MS = 3_000L
 
         const val ACTION_START_SNIFFER = "dev.caraalink.service.action.START_SNIFFER"
@@ -791,10 +728,6 @@ class UsbLinkForegroundService : Service() {
         /** A session that just failed stops the service; a leftover ERROR seen by a later update must not. */
         internal fun shouldStopOnError(previous: ConnectionPhase?, snapshot: ConnectionSnapshot): Boolean =
             snapshot.phase == ConnectionPhase.ERROR && previous != ConnectionPhase.ERROR && snapshot.link != CarLink.WIRELESS
-
-        /** Null keeps trying: inside the mid-drive window a failed attempt goes back to scanning. */
-        internal fun afterFailedAttempt(reconnectUntil: Long, now: Long): WirelessPhase? =
-            if (now < reconnectUntil) null else WirelessPhase.FAILED
 
         const val ACTION_START_WIRELESS = "dev.caraalink.service.action.START_WIRELESS"
         const val ACTION_START_LAN = "dev.caraalink.service.action.START_LAN"
