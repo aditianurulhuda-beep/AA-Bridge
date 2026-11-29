@@ -4,7 +4,7 @@
 
 AA Bridge brings Android Auto to cars whose screen only supports CarbitLink (also called EasyConnection) or QDLink phone mirroring.
 
-The app runs on your phone. It starts a local Android Auto session and sends it to the car, over a USB cable or wirelessly over Wi-Fi Direct. Touches on the car screen go back to Android Auto.
+The app runs on your phone. It starts a local Android Auto session and sends it to the car, over a USB cable or wirelessly over Wi-Fi (same network / phone hotspot). Touches on the car screen go back to Android Auto.
 
 <p align="center">
   <img src="docs/screenshots/android-auto-starting.webp" alt="Android Auto starting on the screen of a 2026 Geely Emgrand" width="640" />
@@ -24,7 +24,7 @@ The app runs on your phone. It starts a local Android Auto session and sends it 
 
 ## Will it work in my car?
 
-- **Tested:** 2026 Geely Emgrand (Egypt, head unit EC-KY-4350), over cable and wireless. One other CarbitLink head unit over cable. A 2026 Geely Emgrand with QDLink over cable.
+- **Tested:** 2026 Geely Emgrand (Egypt, head unit EC-KY-4350), over cable and wireless. Suzuki XL7 Indonesia (Smart Hybrid gen 1, head unit June 2023–June 2026), over LAN/hotspot wireless. One other CarbitLink head unit over cable. A 2026 Geely Emgrand with QDLink over cable.
 - **Likely to work:** cars from Geely, Chery, Jetour, BAIC, JAC, GAC and Proton whose screen has CarbitLink, EasyConnection or a "phone link" app. This list comes from adapter listings and owner guides, not from our own tests.
 - **Tried it in your car?** Open an [issue](../../issues) with the car model and year, the name of the phone-link app on the car screen, cable or wireless, and whether it worked.
 
@@ -32,11 +32,11 @@ The app runs on your phone. It starts a local Android Auto session and sends it 
 
 - An Android 10 or newer phone with Android Auto
 - A car whose screen has CarbitLink, EasyConnection or QDLink
-- A USB data cable, or Wi-Fi turned on for wireless
+- A USB data cable, or Wi-Fi turned on for wireless (same Wi-Fi network or phone hotspot)
 
 ## Download
 
-Download [AA-Bridge.apk](https://github.com/alimorgaan/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself.
+Download [AA-Bridge.apk](https://github.com/aditianurulhuda-beep/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself.
 
 ## Setup
 
@@ -47,12 +47,14 @@ The app walks you through this the first time:
 3. Start Android Auto's server: tap ⋮, then Start head unit server.
 4. Connect to your car:
    - **Cable:** plug the phone into the car's USB port, then choose AA Bridge and Always.
-   - **Wireless:** tap Connect without a cable, then tap your car. Keep the car screen on the phone-link page.
+   - **Wireless (LAN/hotspot):** connect phone and head unit to the same Wi-Fi network (or turn on phone hotspot), then tap **Connect over same Wi-Fi network**. Keep the car screen on the phone-link page.
+   - **Wireless (Wi-Fi Direct):** tap **Connect without a cable**, then tap your car. Keep the car screen on the phone-link page.
 
 ## Every drive
 
 - **Cable:** plug in. Android Auto opens on the car screen by itself.
-- **Wireless:** open AA Bridge. It finds your car and connects. You can close the app after that.
+- **Wireless (LAN/hotspot):** open AA Bridge. It finds your car and connects automatically (LAN mode is on by default). You can close the app after that.
+- **Wireless (Wi-Fi Direct):** open AA Bridge. It finds your car and connects. You can close the app after that.
 
 Plugging in the cable while connected wirelessly switches over without restarting Android Auto. Music, navigation voice and calls play through the phone's Bluetooth to the car, so keep the phone paired with the car.
 
