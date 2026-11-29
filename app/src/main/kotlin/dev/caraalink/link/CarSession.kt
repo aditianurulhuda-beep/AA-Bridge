@@ -89,6 +89,9 @@ class CarSession(
         transport = SocketTransport(logger, channels(), ::onTransportClosed, allowLan).also { it.start() }
     }
 
+    /** Hotspot fallback: open mirror streams toward the car instead of waiting for connect-back. */
+    fun connectOutToCar(host: String): Boolean = (transport as? SocketTransport)?.connectOut(host) ?: false
+
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
         val pxc = PxcChannel(logger, { info -> onClientInfo(info) }, features::replyBody).also { this.pxc = it }
         val ctrl = MirrorControlChannel(logger, this, context)

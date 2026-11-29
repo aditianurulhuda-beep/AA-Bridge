@@ -97,7 +97,7 @@ Release builds are signed only when `keystore.properties` (storeFile, storePassw
 ## Credits
 
 Based on [CarAALink](https://github.com/JObersi10/CarAALink) by JObersi10 — tribute to the original developer.
-Reworked and maintained by **Adit elHuda** for use case **Suzuki XL7 Indonesia (Smart Hybrid gen 1)**, head unit June 2023–June 2026. The Android Auto head unit certificate comes from aasdk, see [PROVENANCE.md](app/src/main/assets/aa/PROVENANCE.md).
+Reworked and maintained by **Adit elHuda** for use case **Suzuki XL7 Indonesia (Smart Hybrid gen 1)**, head unit June 2023–June 2026. Development assistance by **Hy4 Flash**, the AI model used during this fork's development. The Android Auto head unit certificate comes from aasdk, see [PROVENANCE.md](app/src/main/assets/aa/PROVENANCE.md).
 
 ## License
 

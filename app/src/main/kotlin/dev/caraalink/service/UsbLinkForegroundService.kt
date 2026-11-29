@@ -469,6 +469,13 @@ class UsbLinkForegroundService : Service() {
                         return@Thread
                     }
                     wirelessLog.log("hello as $label on $port: no connect-back (reply=$answered)")
+                    // Hotspot client isolation can block the car from connecting
+                    // back to us. The gateway->car direction works (we got the
+                    // answer), so try opening the mirror streams towards the car.
+                    if (answered && session?.connectOutToCar(host) == true) {
+                        wirelessLog.log("outbound fallback connected to $host")
+                        return@Thread
+                    }
                 }
             }
             handler.post { if (carHost?.first == host) onAttemptFailed() }

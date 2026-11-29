@@ -53,6 +53,12 @@ fun AboutScreen(onBack: () -> Unit) {
             Link(stringResource(R.string.about_credit), CREDIT_URL)
             Link(stringResource(R.string.about_license), LICENSE_URL)
             Link(stringResource(R.string.about_source), SOURCE_URL)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.about_ai_assist),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Dash.Muted,
+            )
         }
     }
 }
