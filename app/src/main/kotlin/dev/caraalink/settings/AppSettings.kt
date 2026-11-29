@@ -2,6 +2,9 @@ package dev.caraalink.settings
 
 import dev.caraalink.wireless.RememberedCar
 import android.content.Context
+import android.content.Intent
+import android.net.wifi.WifiManager
+import android.provider.Settings
 import androidx.preference.PreferenceManager
 
 /**
@@ -50,6 +53,17 @@ object AppSettings {
 
     fun setWirelessCar(context: Context, car: RememberedCar?) = prefs(context).edit()
         .putString("wireless_car_name", car?.name).putString("wireless_car_address", car?.address).apply()
+
+    /**
+     * LAN mode: the head unit and the phone share an ordinary Wi-Fi network
+     * (home router, hotspot, MiFi) instead of using Wi-Fi Direct. The car's IP
+     * changes per network, so every start discovers it again rather than
+     * remembering an address.
+     */
+    /** Most CarbitLink/EasyConnection head units work over a shared Wi-Fi network
+     * or phone hotspot, not Wi-Fi Direct. Default to LAN mode so hotspot is tried first. */
+    fun lanMode(context: Context): Boolean = prefs(context).getBoolean("wireless_lan_mode", true)
+    fun setLanMode(context: Context, value: Boolean) = prefs(context).edit().putBoolean("wireless_lan_mode", value).apply()
 
     fun resolutionMode(context: Context): ResolutionMode =
         when (prefs(context).getString("video_resolution_mode", "auto")) {
@@ -185,6 +199,32 @@ object AppSettings {
             else -> AaAudioRoute.PHONE_DIRECT
         }
 
+    /**
+     * Keep the phone's music app in charge of media keys. When AA advertises
+     * media playback/browser services it can take over Android's active media
+     * session, which makes steering-wheel AVRCP next/previous go to AA instead
+     * of the music app. Turning this on omits those two services.
+     */
+    fun keepPhoneMusicControl(context: Context): Boolean =
+        prefs(context).getBoolean("aa_phone_music_control", false)
+
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    /** True when the phone is acting as a Wi-Fi hotspot / access point. */
+    @Suppress("DEPRECATION")
+    fun isHotspotEnabled(context: Context): Boolean {
+        val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
+        return runCatching {
+            wifi.javaClass.getMethod("isSoftApEnabled").invoke(wifi) as Boolean
+        }.getOrDefault(false)
+    }
+
+    /** Opens the system Wi-Fi / hotspot settings so the user can turn it on manually. */
+    fun openHotspotSettings(context: Context) {
+        val intent = Intent(Settings.Panel.ACTION_WIFI).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
 }

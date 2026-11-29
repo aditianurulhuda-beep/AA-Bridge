@@ -20,6 +20,8 @@
     <string name="home_ready_title">Ready to drive</string>
     <string name="home_ready_body">Plug into the car, or go wireless.</string>
     <string name="home_connect_wireless">Connect without a cable</string>
+    <string name="home_connect_lan">Connect over same Wi-Fi network</string>
+    <string name="home_turn_on_hotspot">Turn on phone hotspot</string>
     <string name="home_searching_body">Looking for your car… Keep the car screen on.</string>
     <string name="home_use_another_car">Use another car</string>
     <string name="home_connecting_title">Connecting…</string>
@@ -65,6 +67,7 @@
     <string name="nearby_tap">Tap to connect</string>
     <string name="nearby_your_car">Your car</string>
     <string name="nearby_hint">Not listed? Make sure the car screen is on and showing the phone-link page.</string>
+    <string name="nearby_use_lan">Use the same Wi-Fi network instead</string>
     <string name="nearby_permission_title">Allow Nearby devices</string>
     <string name="nearby_permission_body">AA Bridge needs Nearby devices to find your car.</string>
     <string name="settings_wireless_car">Wireless car</string>
@@ -79,7 +82,7 @@
     <string name="help_ask_q">My phone asks which app to open</string>
     <string name="help_ask_a">Choose AA Bridge, then Always. It won\'t ask again.</string>
     <string name="help_setup_again">Run setup again</string>
-    <string name="made_by">Made by Ali Morgan</string>
+    <string name="made_by">Reworked and maintained by Adit elHuda</string>
     <string name="about_credit">Based on CarAALink by JObersi10</string>
     <string name="about_license">Free and open source, GPL-3.0</string>
     <string name="about_source">Source code</string>

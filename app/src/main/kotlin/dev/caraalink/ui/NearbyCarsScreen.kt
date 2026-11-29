@@ -104,8 +104,8 @@ fun NearbyCarsScreen(onBack: () -> Unit, onConnecting: () -> Unit) {
 
     SubScreen(stringResource(R.string.nearby_title), onBack) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            when {
-                !granted -> NoticeCard(
+            if (!granted) {
+                NoticeCard(
                     title = stringResource(R.string.nearby_permission_title),
                     body = stringResource(R.string.nearby_permission_body),
                     button = stringResource(R.string.setup_perm_button),
@@ -120,38 +120,37 @@ fun NearbyCarsScreen(onBack: () -> Unit, onConnecting: () -> Unit) {
                         ask.launch(NEARBY_PERMISSION)
                     }
                 }
-                !wifiOn -> NoticeCard(
-                    title = stringResource(R.string.home_wifi_off_title),
-                    body = stringResource(R.string.home_wifi_off_body),
-                    button = stringResource(R.string.home_wifi_settings),
-                    amber = true,
-                ) { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) }
-                else -> {
-                    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.nearby_looking), style = MaterialTheme.typography.bodyLarge)
-                    }
-                    peers.forEach { device ->
-                        val isRemembered = remembered?.address.equals(device.address, ignoreCase = true)
-                        val note = when {
-                            connecting == device.address -> R.string.home_connecting_title
-                            isRemembered -> R.string.nearby_your_car
-                            else -> R.string.nearby_tap
-                        }
-                        NearbyRow(device, stringResource(note), glow = isRemembered, enabled = connecting == null) {
-                            connecting = device.address
-                            startWireless(context, device.address, device.name)
-                            onConnecting()
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        stringResource(R.string.nearby_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            } else {
+                Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.nearby_looking), style = MaterialTheme.typography.bodyLarge)
                 }
+                peers.forEach { device ->
+                    val isRemembered = remembered?.address.equals(device.address, ignoreCase = true)
+                    val note = when {
+                        connecting == device.address -> R.string.home_connecting_title
+                        isRemembered -> R.string.nearby_your_car
+                        else -> R.string.nearby_tap
+                    }
+                    NearbyRow(device, stringResource(note), glow = isRemembered, enabled = connecting == null) {
+                        startWireless(context, device.address, device.name)
+                        onConnecting()
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                // Wi-Fi Direct scan may not see head units whose Wi-Fi Direct menu
+                // is read-only; most of them work over a shared network instead.
+                DashLink(stringResource(R.string.nearby_use_lan)) {
+                    startLan(context)
+                    onConnecting()
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.nearby_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

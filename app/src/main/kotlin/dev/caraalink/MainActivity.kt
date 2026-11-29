@@ -18,15 +18,16 @@ import dev.caraalink.aa.AaSessionProbe
 import dev.caraalink.aa.AaTlsReceiver
 import dev.caraalink.aa.AaVersionProbe
 import dev.caraalink.service.UsbLinkForegroundService
+import dev.caraalink.connection.CarLink
+import dev.caraalink.connection.WirelessPhase
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.AboutScreen
+import dev.caraalink.ui.isCarConnected
 import dev.caraalink.ui.HelpScreen
 import dev.caraalink.ui.HomeScreen
 import dev.caraalink.ui.NearbyCarsScreen
 import dev.caraalink.ui.SettingsScreen
 import dev.caraalink.ui.SetupScreen
-import dev.caraalink.ui.SupportDialog
-import dev.caraalink.support.SupportAsk
 import dev.caraalink.ui.theme.AaBridgeTheme
 
 enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT, NEARBY }
@@ -38,8 +39,6 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
     }
 
-    private var supportBanner by mutableStateOf(false)
-    private var supportPopup by mutableStateOf(false)
     // Set where the intent arrives (onCreate/onNewIntent), read in onResume: onStart runs before onNewIntent.
     private var carLaunchPending = false
 
@@ -79,23 +78,16 @@ class MainActivity : ComponentActivity() {
                     Screen.HOME -> HomeScreen(
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onOpenNearby = { openNearby(Screen.HOME) },
-                        showSupportBanner = supportBanner,
-                        onOpenSupport = { supportPopup = true },
                     )
                     Screen.SETTINGS -> SettingsScreen(
                         onBack = back,
                         onHelp = { fromSettings = true; screen = Screen.HELP },
                         onAbout = { fromSettings = true; screen = Screen.ABOUT },
-                        onSupport = { supportPopup = true },
                     )
                     Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
                     Screen.ABOUT -> AboutScreen(onBack = back)
                     Screen.NEARBY -> NearbyCarsScreen(onBack = back, onConnecting = { screen = Screen.HOME })
                 }
-                if (supportPopup) SupportDialog(
-                    onDismiss = { supportPopup = false },
-                    onSupported = { markSupported() },
-                )
             }
         }
     }
@@ -189,16 +181,8 @@ class MainActivity : ComponentActivity() {
     // the attach intent here instead of onCreate.
     override fun onResume() {
         super.onResume()
-        val helped = AppSettings.supportHelped(this)
-        val supported = AppSettings.supported(this)
-        supportBanner = helped
         val byCar = carLaunchPending
         carLaunchPending = false
-        val now = System.currentTimeMillis()
-        if (!byCar && SupportAsk.isDue(helped, supported, AppSettings.supportPopupShownAt(this), now)) {
-            supportPopup = true
-            AppSettings.setSupportPopupShownAt(this, now)
-        }
     }
 
     override fun onStart() {
@@ -206,8 +190,14 @@ class MainActivity : ComponentActivity() {
         // Opening the app connects to the remembered car; the cable and a running attempt both win.
         // Without Nearby devices the scan can only fail; Home's Connect without a cable asks for it instead.
         val canScan = checkSelfPermission(dev.caraalink.ui.NEARBY_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (canScan && dev.caraalink.ui.shouldAutoConnect(dev.caraalink.connection.ConnectionStateHolder.snapshot, AppSettings.wirelessCar(this) != null)) {
-            dev.caraalink.ui.startWireless(this)
+        val snapshot = dev.caraalink.connection.ConnectionStateHolder.snapshot
+        val canConnect = snapshot.link == CarLink.NONE && !snapshot.phase.isCarConnected() && snapshot.wireless in setOf(
+            WirelessPhase.IDLE, WirelessPhase.NOT_FOUND, WirelessPhase.FAILED, WirelessPhase.WIFI_OFF,
+        )
+        val useLan = AppSettings.lanMode(this)
+        val hasRememberedCar = AppSettings.wirelessCar(this) != null
+        if (canScan && canConnect && (hasRememberedCar || useLan)) {
+            if (useLan) dev.caraalink.ui.startLan(this) else dev.caraalink.ui.startWireless(this)
         }
     }
 
@@ -215,12 +205,6 @@ class MainActivity : ComponentActivity() {
     private fun launchedByCar(intent: Intent?): Boolean =
         intent?.action == UsbManager.ACTION_USB_ACCESSORY_ATTACHED &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-
-    private fun markSupported() {
-        AppSettings.setSupported(this)
-        supportPopup = false
-        Toast.makeText(this, R.string.support_thanks, Toast.LENGTH_LONG).show()
-    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

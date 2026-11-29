@@ -34,6 +34,7 @@ import dev.caraalink.link.QdTransport
 import dev.caraalink.link.SocketTransport
 import dev.caraalink.wireless.CarHello
 import dev.caraalink.wireless.CarMatch
+import dev.caraalink.wireless.LanLink
 import dev.caraalink.wireless.NearbyDevice
 import dev.caraalink.wireless.RememberedCar
 import dev.caraalink.wireless.WirelessLink
@@ -79,9 +80,13 @@ class UsbLinkForegroundService : Service() {
     private val wirelessLog by lazy { DiagnosticLogger(this, "wireless") }
     private val phoneLog by lazy { DiagnosticLogger(this, "phone") }
     private var wirelessLink: WirelessLink? = null
+    private var lanLink: LanLink? = null
+    private var lanMode = false
     private var wirelessTarget: RememberedCar? = null
     private var connectingTo: String? = null
     private var carHost: Pair<String, InetAddress?>? = null
+    /** The port the car advertised over mDNS; the Wi-Fi Direct path uses CarHello.PORT. */
+    private var carPort: Int = CarHello.PORT
     private var wirelessStreamed = false
     private var wirelessTimeout: Runnable? = null
     private var reconnectUntil = 0L
@@ -155,6 +160,7 @@ class UsbLinkForegroundService : Service() {
                     ?: AppSettings.wirelessCar(this)
                 beginWireless(target)
             }
+            ACTION_START_LAN -> beginLan()
             ACTION_STOP -> {
                 Log.i(TAG, "onStartCommand: ACTION_STOP")
                 stopping = true
@@ -340,26 +346,35 @@ class UsbLinkForegroundService : Service() {
 
     // --- wireless ---
 
-    private fun beginWireless(target: RememberedCar?) {
+    /** LAN mode: find the car on the current Wi-Fi network, not over Wi-Fi Direct. */
+    private fun beginLan() = beginWireless(RememberedCar("CarbitLink", ""), lan = true)
+
+    private fun beginWireless(target: RememberedCar?, lan: Boolean = false) {
         // startForegroundService needs startForeground even when there turns out to be nothing to do.
         startForegroundWithMic(wireless = true)
-        if (target == null || ConnectionStateHolder.snapshot.link == CarLink.CABLE) {
-            wirelessLog.log("start wireless ignored: ${if (target == null) "no car" else "cable session active"}")
+        if (ConnectionStateHolder.snapshot.link == CarLink.CABLE || (!lan && target == null)) {
+            wirelessLog.log("start wireless ignored: ${if (ConnectionStateHolder.snapshot.link == CarLink.CABLE) "cable session active" else "no car"}")
             if (session == null) stopSelfCleanly()
             return
         }
-        wirelessLog.log("start wireless: looking for '${target.name}' ${target.address}")
+        val targetCar = target ?: RememberedCar("CarbitLink", "")
+        wirelessLog.log("start wireless${if (lan) " (LAN)" else ""}: looking for '${targetCar.name}' ${targetCar.address}")
         stopping = false
         acquireWakeLock()
         closeWireless(disconnect = false)
-        wirelessTarget = target
+        lanMode = lan
+        wirelessTarget = targetCar
         wirelessStreamed = false
         ConnectionStateHolder.update {
             it.copy(link = CarLink.WIRELESS, wireless = WirelessPhase.SEARCHING, suggestion = null,
-                phase = ConnectionPhase.DISCONNECTED, target = target)
+                phase = ConnectionPhase.DISCONNECTED, target = targetCar)
         }
         startWirelessSession(fresh = true)
-        wirelessLink = WirelessLink(this, wirelessLog, wirelessListener).also { it.scan() }
+        if (lan) {
+            lanLink = LanLink(this, wirelessLog, lanListener).also { it.scan() }
+        } else {
+            wirelessLink = WirelessLink(this, wirelessLog, wirelessListener).also { it.scan() }
+        }
         armWirelessTimeout(SEARCH_TIMEOUT_MS) { endWireless(WirelessPhase.NOT_FOUND) }
     }
 
@@ -369,7 +384,7 @@ class UsbLinkForegroundService : Service() {
         lateinit var s: CarSession
         s = CarSession(this, null, keepAndroidAuto = true, showSupportPage = supportPageDue(fresh)) { reason -> handler.post { if (session === s) onWirelessSessionEnded(reason) } }
         session = s
-        s.startWireless()
+        s.startWireless(allowLan = lanMode)
     }
 
     private val wirelessListener = object : WirelessLink.Listener {
@@ -393,14 +408,7 @@ class UsbLinkForegroundService : Service() {
             }
         }
 
-        override fun onCarReachable(host: String, local: InetAddress?) {
-            carHost = host to local
-            if (ConnectionStateHolder.snapshot.wireless == WirelessPhase.SEARCHING) {
-                ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.CONNECTING) }
-                armWirelessTimeout(CONNECT_TIMEOUT_MS) { onAttemptFailed() }
-            }
-            sendHello(host, local)
-        }
+        override fun onCarReachable(host: String, local: InetAddress?) = onCarFound(host, local, CarHello.PORT)
 
         override fun onGroupLost() {
             carHost = null
@@ -426,19 +434,42 @@ class UsbLinkForegroundService : Service() {
         override fun onWifiOff() = endWireless(WirelessPhase.WIFI_OFF)
     }
 
+    /** LAN variant of the same listener: no P2P group, just a car found on the shared network. */
+    private val lanListener = object : LanLink.Listener {
+        override fun onCarReachable(host: String, local: InetAddress?, port: Int) = onCarFound(host, local, port)
+        override fun onWifiOff() = endWireless(WirelessPhase.WIFI_OFF)
+    }
+
+    /** A car address is now known; say hello and wait for it to connect back to the mirror ports. */
+    private fun onCarFound(host: String, local: InetAddress?, port: Int) {
+        carHost = host to local
+        carPort = port
+        if (ConnectionStateHolder.snapshot.wireless == WirelessPhase.SEARCHING) {
+            ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.CONNECTING) }
+            armWirelessTimeout(CONNECT_TIMEOUT_MS) { onAttemptFailed() }
+        }
+        // On a shared network the car advertises its own discovery port over
+        // mDNS (seen as 10931 in the wild), which may replace the fixed hello
+        // port. Try the advertised one first, then the legacy 10930.
+        val ports = (listOf(port, CarHello.PORT).distinct())
+        sendHello(host, local, ports)
+    }
+
     /** Our own name first; CarbitLink's only if the car hasn't connected back within 3 s. */
-    private fun sendHello(host: String, local: InetAddress?) {
+    private fun sendHello(host: String, local: InetAddress?, ports: List<Int> = listOf(CarHello.PORT)) {
         Thread({
             val before = SocketTransport.accepted
-            for ((label, pkg) in listOf("own" to packageName, "carbitlink" to CarHello.CARBITLINK_PACKAGE)) {
-                val answered = CarHello.send(host, local, pkg)
-                val until = android.os.SystemClock.elapsedRealtime() + HELLO_WAIT_MS
-                while (SocketTransport.accepted == before && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(100)
-                if (SocketTransport.accepted > before) {
-                    wirelessLog.log("hello answered: $label (reply=$answered)")
-                    return@Thread
+            for (port in ports) {
+                for ((label, pkg) in listOf("own" to packageName, "carbitlink" to CarHello.CARBITLINK_PACKAGE)) {
+                    val answered = CarHello.send(host, local, pkg, port)
+                    val until = android.os.SystemClock.elapsedRealtime() + HELLO_WAIT_MS
+                    while (SocketTransport.accepted == before && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+                    if (SocketTransport.accepted > before) {
+                        wirelessLog.log("hello answered: $label on $port (reply=$answered)")
+                        return@Thread
+                    }
+                    wirelessLog.log("hello as $label on $port: no connect-back (reply=$answered)")
                 }
-                wirelessLog.log("hello as $label: no connect-back (reply=$answered)")
             }
             handler.post { if (carHost?.first == host) onAttemptFailed() }
         }, "car-hello").start()
@@ -463,19 +494,49 @@ class UsbLinkForegroundService : Service() {
         cancelWirelessTimeout()
         reconnectUntil = 0L
         wirelessStreamed = true
-        AppSettings.setWirelessCar(this, target)
+        // A LAN address is only valid for the current network; remembering it
+        // would make the next drive scan Wi-Fi Direct for a stale IP.
+        if (!lanMode) AppSettings.setWirelessCar(this, target)
         ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.IDLE, suggestion = null) }
-        wirelessLog.log("streaming to '${target.name}' -- remembered")
+        wirelessLog.log("streaming to '${target.name}' -- ${if (lanMode) "LAN" else "remembered"}")
     }
 
-    /** The car closed its connections; a group that is still up gets a fresh session and one more hello. */
+    /**
+     * A wireless transport died. Re-open a session and, if this drive already
+     * streamed, keep trying for [RECONNECT_WINDOW_MS] instead of giving up on
+     * the first "No route to host" (a Wi-Fi blip usually lasts seconds).
+     */
     private fun onWirelessSessionEnded(reason: String) {
         session = null
-        if (stopping || wirelessLink == null) return
+        if (stopping || (wirelessLink == null && lanLink == null)) return
         wirelessLog.log("wireless session ended: $reason")
-        val host = carHost ?: return
-        startWirelessSession()
-        sendHello(host.first, host.second)
+
+        if (!wirelessStreamed) {
+            startWirelessSession()
+            if (lanMode) {
+                lanLink?.close()
+                lanLink = LanLink(this, wirelessLog, lanListener).also { it.scan() }
+            } else {
+                wirelessLink?.scan()
+            }
+            return
+        }
+
+        // A LAN car can connect in without discovery ever seeing it; use the
+        // address from the socket itself so the hello can be re-sent.
+        val host = carHost?.first ?: SocketTransport.lastCarAddress
+        if (host == null) {
+            wirelessLog.log("no car address to re-hello; waiting for connect-back")
+            startWirelessSession()
+        } else {
+            val local = carHost?.second
+            carHost = host to local
+            startWirelessSession()
+            sendHello(host, local, listOf(carPort, CarHello.PORT).distinct())
+        }
+        reconnectUntil = android.os.SystemClock.elapsedRealtime() + RECONNECT_WINDOW_MS
+        ConnectionStateHolder.update { it.copy(wireless = WirelessPhase.RECONNECTING) }
+        armWirelessTimeout(RECONNECT_WINDOW_MS) { endWireless(WirelessPhase.IDLE) }
     }
 
     private fun endWireless(phase: WirelessPhase) {
@@ -492,6 +553,8 @@ class UsbLinkForegroundService : Service() {
             it.close()
         }
         wirelessLink = null
+        lanLink?.close()
+        lanLink = null
         wirelessTarget = null
         connectingTo = null
         carHost = null
@@ -682,6 +745,7 @@ class UsbLinkForegroundService : Service() {
             if (now < reconnectUntil) null else WirelessPhase.FAILED
 
         const val ACTION_START_WIRELESS = "dev.caraalink.service.action.START_WIRELESS"
+        const val ACTION_START_LAN = "dev.caraalink.service.action.START_LAN"
         const val EXTRA_CAR_ADDRESS = "car_address"
         const val EXTRA_CAR_NAME = "car_name"
     }

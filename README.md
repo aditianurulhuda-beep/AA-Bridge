@@ -56,6 +56,20 @@ The app walks you through this the first time:
 
 Plugging in the cable while connected wirelessly switches over without restarting Android Auto. Music, navigation voice and calls play through the phone's Bluetooth to the car, so keep the phone paired with the car.
 
+Steering-wheel next/previous are Bluetooth AVRCP keys, not part of CarbitLink. If Android Auto takes over the phone's media session after projecting, those keys stop reaching your music app. Settings → Android Auto → **Keep phone music in control** makes AA Bridge stop advertising its media playback/browser channels so the music app keeps media control. AA's own on-screen media controls are unavailable when this is on.
+
+## Wireless over a shared Wi-Fi network (experimental)
+
+Some head units expose a Wi-Fi Direct menu that is read-only, but still answer when the phone and the head unit are on the **same ordinary Wi-Fi network** — a home router, **the phone's own hotspot**, or a MiFi. For those cars, use **Connect over same Wi-Fi network** on the Home screen (or **Use the same Wi-Fi network instead** in Nearby cars):
+
+1. Connect the phone and the head unit to the same Wi-Fi network.
+2. Open the car's CarbitLink / Easy Connection screen and leave it there.
+3. Tap the LAN-mode button in AA Bridge.
+
+The app finds the head unit by mDNS (`_EasyConn._tcp.`) or by probing the local subnet for the CarbitLink hello port, sends the same hello used by Wi-Fi Direct, and waits for the car to connect back on the mirror ports. When the phone itself is the hotspot, it uses its own `wlan`/`ap` address as the network gateway instead of the cellular one. The car's address is discovered every time, so this keeps working when the network changes. A dropped link opens a fresh session and retries for up to two minutes rather than stopping on the first Wi-Fi blip. The mode is remembered until you pick **Connect without a cable** again.
+
+This mode is experimental and needs real-hardware feedback. If it cannot find your car, send the logs from Developer tools and include the head unit model and the network in use.
+
 ## If something goes wrong
 
 - **"Android Auto needs a tap":** Android Auto's server stops when the phone restarts. Tap the notification, then ⋮ and Start head unit server.
@@ -80,7 +94,8 @@ Release builds are signed only when `keystore.properties` (storeFile, storePassw
 
 ## Credits
 
-Based on [CarAALink](https://github.com/JObersi10/CarAALink) by JObersi10. The Android Auto head unit certificate comes from aasdk, see [PROVENANCE.md](app/src/main/assets/aa/PROVENANCE.md).
+Based on [CarAALink](https://github.com/JObersi10/CarAALink) by JObersi10 — tribute to the original developer.
+Reworked and maintained by **Adit elHuda** for use case **Suzuki XL7 Indonesia (Smart Hybrid gen 1)**, head unit June 2023–June 2026. The Android Auto head unit certificate comes from aasdk, see [PROVENANCE.md](app/src/main/assets/aa/PROVENANCE.md).
 
 ## License
 

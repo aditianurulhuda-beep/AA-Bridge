@@ -120,6 +120,8 @@ object AaServiceDiscovery {
         val driverPosition: Int = DRIVER_POSITION_LEFT,
         /** Declare only the required system sink, so AA plays media and guidance on the phone itself. */
         val phoneMediaAudio: Boolean = false,
+        /** Omit AA's media playback/browser channels so AVRCP keys stay with the phone's music app. */
+        val keepPhoneMusicControl: Boolean = false,
     )
 
     /**
@@ -231,6 +233,7 @@ object AaServiceDiscovery {
             touchHeight = (resolution.height - heightMargin).coerceAtLeast(1),
             widthMargin = widthMargin, heightMargin = heightMargin,
             phoneMediaAudio = AppSettings.aaAudioRoute(context) == AppSettings.AaAudioRoute.PHONE_DIRECT,
+            keepPhoneMusicControl = AppSettings.keepPhoneMusicControl(context),
         )
     }
 
@@ -407,18 +410,24 @@ object AaServiceDiscovery {
         // (checked against their .proto), so an empty body is valid. Skipped on
         // purpose: bluetooth (required car_address), navigation_status (required
         // interval + cluster type) -- nothing to guess about those yet.
-        val emptyServiceExtra = listOf(
+        val extraServiceDefinitions = listOf(
             CHANNEL_MEDIA_PLAYBACK_STATUS to 9,   // media_playback_service
             CHANNEL_PHONE_STATUS to 10,           // phone_status_service
             CHANNEL_MEDIA_BROWSER to 11,          // media_browser_service
             CHANNEL_GENERIC_NOTIFICATION to 13,   // generic_notification_service
             CHANNEL_WIFI_PROJECTION to 14,        // wifi_projection_service
-        ).map { (channel, field) ->
-            AaProtobuf.Writer()
-                .int(1, channel)
-                .message(field, ByteArray(0))
-                .build()
-        }
+        )
+        val emptyServiceExtra = extraServiceDefinitions
+            .filterNot { (channel, _) ->
+                config.keepPhoneMusicControl &&
+                    (channel == CHANNEL_MEDIA_PLAYBACK_STATUS || channel == CHANNEL_MEDIA_BROWSER)
+            }
+            .map { (channel, field) ->
+                AaProtobuf.Writer()
+                    .int(1, channel)
+                    .message(field, ByteArray(0))
+                    .build()
+            }
 
         val vendorExtension = AaProtobuf.Writer()
             .string(1, config.displayName)   // VendorExtensionService.name (required)

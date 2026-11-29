@@ -18,13 +18,18 @@ interface CarTransport {
 }
 
 /**
- * Over Wi-Fi Direct the car connects to plain TCP ports on the phone, with the same framing as the ADB streams.
+ * The car connects to plain TCP ports on the phone, with the same framing as
+ * the ADB streams. By default only Wi-Fi Direct is accepted; [allowLan] also
+ * allows the ordinary Wi-Fi interface for head units that share a network with
+ * the phone instead of using Wi-Fi Direct.
+ *
  * Callbacks run under one lock so the channels see the single-threaded order AdbTransport gives them.
  */
 class SocketTransport(
     private val logger: DiagnosticLogger,
     private val handlerFor: (service: String) -> AdbTransport.StreamHandler?,
     private val onClosed: (reason: String) -> Unit,
+    private val allowLan: Boolean = false,
 ) : CarTransport {
 
     private val running = AtomicBoolean(false)
@@ -36,17 +41,29 @@ class SocketTransport(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         for (port in PORTS) {
-            val server = try {
-                ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) }
-            } catch (e: IOException) {
-                logger.log("listen on $port failed: ${e.message}")
-                continue
-            }
+            val server = bindWithRetry(port) ?: continue
             servers += server
             thread(name = "SocketTransport-accept-$port", isDaemon = true) { acceptLoop(server, port) }
         }
         listening = servers.isNotEmpty()
         logger.log("listening on ${servers.joinToString { it.localPort.toString() }}")
+    }
+
+    /** A just-closed ServerSocket can briefly refuse a rebind on some ROMs (seen as EADDRINUSE on MIUI). */
+    private fun bindWithRetry(port: Int): ServerSocket? {
+        repeat(12) { attempt ->
+            val server = try {
+                ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) }
+            } catch (e: IOException) {
+                // MIUI can hold a just-closed port for a few seconds; give it
+                // up to ~5 s before giving up on this port.
+                if (attempt == 11) logger.log("listen on $port failed: ${e.message}")
+                try { Thread.sleep(400) } catch (_: InterruptedException) { return null }
+                return@repeat
+            }
+            return server
+        }
+        return null
     }
 
     override fun stop(reason: String) {
@@ -62,7 +79,7 @@ class SocketTransport(
         while (running.get()) {
             val socket = try { server.accept() } catch (e: IOException) { break }
             val iface = runCatching { java.net.NetworkInterface.getByInetAddress(socket.localAddress)?.name }.getOrNull()
-            if (!acceptsInterface(iface)) {
+            if (!accepts(iface)) {
                 logger.log("refused tcp:$port from ${socket.remoteSocketAddress} on $iface")
                 runCatching { socket.close() }
                 continue
@@ -70,6 +87,9 @@ class SocketTransport(
             socket.tcpNoDelay = true
             val handler = handlerFor("tcp:$port")
             logger.log("car connected to tcp:$port from ${socket.remoteSocketAddress}")
+            // Remember who connected so a LAN session that succeeded purely
+            // by connect-back can still re-open the hello after a drop.
+            lastCarAddress = (socket.remoteSocketAddress as? InetSocketAddress)?.address?.hostAddress
             accepted++
             if (handler == null) {
                 runCatching { socket.close() }
@@ -143,6 +163,12 @@ class SocketTransport(
         }
     }
 
+    /** LAN mode deliberately widens the allowlist to the phone's Wi-Fi/AP interfaces. */
+    private fun accepts(name: String?): Boolean =
+        acceptsInterface(name) || (allowLan && name?.let {
+            it.startsWith("wlan") || it.startsWith("ap") || it.startsWith("eth")
+        } == true)
+
     companion object {
         /** The car only reaches us over Wi-Fi Direct; anyone on the phone's other networks is refused. */
         internal fun acceptsInterface(name: String?): Boolean = name?.startsWith("p2p") == true
@@ -157,5 +183,9 @@ class SocketTransport(
         /** Connections the car opened; the hello fallback waits on it. */
         @Volatile
         var accepted = 0
+
+        /** Address of the last car that connected in, even if no discovery saw it. */
+        @Volatile
+        var lastCarAddress: String? = null
     }
 }

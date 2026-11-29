@@ -79,10 +79,14 @@ class CarSession(
         return true
     }
 
-    /** The same channels over the car's Wi-Fi Direct TCP connections; the car shows up on its first CLIENT_INFO. */
-    fun startWireless() {
+    /**
+     * The same channels over the car's TCP connections; the car shows up on
+     * its first CLIENT_INFO. [allowLan] widens the socket allowlist from
+     * Wi-Fi Direct to the ordinary Wi-Fi interface.
+     */
+    fun startWireless(allowLan: Boolean = false) {
         features.start()
-        transport = SocketTransport(logger, channels(), ::onTransportClosed).also { it.start() }
+        transport = SocketTransport(logger, channels(), ::onTransportClosed, allowLan).also { it.start() }
     }
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
@@ -463,7 +467,11 @@ class CarSession(
 
     override fun onKey(key: Int) {
         logger.log("car key $key")
-        if (key == MirrorControlChannel.KEY_HOME || key == MirrorControlChannel.KEY_BACK) closeAa()
+        if (key == MirrorControlChannel.KEY_HOME || key == MirrorControlChannel.KEY_BACK) {
+            closeAa()
+        } else {
+            CarKeyDispatcher.dispatch(context, logger, key)
+        }
     }
 
     override fun onDataStreamOpen(stream: MirrorStream) {
