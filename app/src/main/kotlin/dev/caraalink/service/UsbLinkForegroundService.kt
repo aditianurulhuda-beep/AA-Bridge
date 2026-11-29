@@ -486,14 +486,10 @@ class UsbLinkForegroundService : Service() {
                     wirelessLog.log("hello as $label on $port: no connect-back (reply=$answered)")
                 }
             }
-            // Hotspot client isolation can block the car from connecting back —
-            // sometimes without even answering the hello. The gateway->car
-            // direction still works, so open the mirror streams ourselves as a
-            // last resort, regardless of whether an ANSWER came back.
-            if (session?.connectOutToCar(host) == true) {
-                wirelessLog.log("outbound fallback connected to $host")
-                return@Thread
-            }
+            // NOTE: an outbound fallback was tried here, but the head unit only
+            // accepts the first session and drops outbound streams after ~3 s.
+            // That produced a false "connected / AA on screen" state, so we do
+            // NOT open outbound streams: only a real connect-back counts.
             handler.post {
                 if (carHost?.first != host) return@post
                 if (onFailed != null) onFailed() else onAttemptFailed()
