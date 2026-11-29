@@ -87,6 +87,7 @@
     <string name="about_license">Free and open source, GPL-3.0</string>
     <string name="about_source">Source code</string>
     <string name="about_ai_assist">Development assistance by Hy4 Flash (AI model)</string>
+    <string name="about_build">Version %1$s · build %2$s</string>
     <string name="fgs_channel">Car connection</string>
     <string name="fgs_connecting">Connecting to your car…</string>
     <string name="fgs_connected">Connected to your car</string>
