@@ -134,7 +134,7 @@ fun NearbyCarsScreen(onBack: () -> Unit, onConnecting: () -> Unit) {
                         else -> R.string.nearby_tap
                     }
                     NearbyRow(device, stringResource(note), glow = isRemembered, enabled = connecting == null) {
-                        startWireless(context, device.address, device.name)
+                        startLan(context)
                         onConnecting()
                     }
                 }

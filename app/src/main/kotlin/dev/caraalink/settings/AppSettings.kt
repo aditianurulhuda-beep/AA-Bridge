@@ -60,9 +60,10 @@ object AppSettings {
      * changes per network, so every start discovers it again rather than
      * remembering an address.
      */
-    /** Most CarbitLink/EasyConnection head units work over a shared Wi-Fi network
-     * or phone hotspot, not Wi-Fi Direct. Default to LAN mode so hotspot is tried first. */
-    fun lanMode(context: Context): Boolean = prefs(context).getBoolean("wireless_lan_mode", true)
+    /** LAN mode is chosen explicitly via the LAN button. Auto-connect on app open
+     * stays with Wi-Fi Direct's remembered car to avoid session churn while the
+     * driver is still setting up a hotspot. */
+    fun lanMode(context: Context): Boolean = prefs(context).getBoolean("wireless_lan_mode", false)
     fun setLanMode(context: Context, value: Boolean) = prefs(context).edit().putBoolean("wireless_lan_mode", value).apply()
 
     fun resolutionMode(context: Context): ResolutionMode =

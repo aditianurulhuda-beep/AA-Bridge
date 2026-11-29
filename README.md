@@ -53,7 +53,7 @@ The app walks you through this the first time:
 ## Every drive
 
 - **Cable:** plug in. Android Auto opens on the car screen by itself.
-- **Wireless (LAN/hotspot):** open AA Bridge. It finds your car and connects automatically (LAN mode is on by default). You can close the app after that.
+- **Wireless (LAN/hotspot):** tap **Connect over same Wi-Fi network** on the Home screen. It finds your car and connects. You can close the app after that.
 - **Wireless (Wi-Fi Direct):** open AA Bridge. It finds your car and connects. You can close the app after that.
 
 Plugging in the cable while connected wirelessly switches over without restarting Android Auto. Music, navigation voice and calls play through the phone's Bluetooth to the car, so keep the phone paired with the car.

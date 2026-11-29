@@ -109,30 +109,19 @@ fun BrandBar(modifier: Modifier = Modifier) {
     }
 }
 
-/** Starts the wireless search: the remembered car, or [address] when the driver picked one. */
-fun startWireless(context: Context, address: String? = null, name: String? = null) {
-    // Choosing Wi-Fi Direct explicitly wins over a previous LAN choice.
-    AppSettings.setLanMode(context, false)
-    val intent = Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_WIRELESS)
-    if (address != null) intent.putExtra(UsbLinkForegroundService.EXTRA_CAR_ADDRESS, address).putExtra(UsbLinkForegroundService.EXTRA_CAR_NAME, name)
-    context.startForegroundService(intent)
-}
-
 /**
  * LAN mode: phone and head unit on the same Wi-Fi network (home router,
  * hotspot, MiFi). The car's IP changes per network, so it is discovered each
  * time instead of remembered.
  */
 fun startLan(context: Context) {
-    AppSettings.setLanMode(context, true)
     context.startForegroundService(
         Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_LAN),
     )
 }
 
-private fun retryWireless(context: Context, connection: ConnectionSnapshot) {
-    val car = carToRetry(connection, AppSettings.wirelessCar(context))
-    startWireless(context, car?.address, car?.name)
+private fun retryLan(context: Context) {
+    startLan(context)
 }
 
 private fun stopLink(context: Context) {
@@ -140,7 +129,7 @@ private fun stopLink(context: Context) {
 }
 
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
+fun HomeScreen(onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val serverRunning = rememberServerRunning()
     val connection = rememberConnection()
@@ -149,12 +138,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     // LAN mode works over a phone hotspot: the phone doesn't need to be
     // connected to any Wi-Fi network, it can be the access point itself.
     // Don't let WIFI_OFF hide the LAN button.
-    val displayState = if (AppSettings.lanMode(context) && state == HomeState.WIFI_OFF) {
-        HomeState.READY
-    } else {
-        state
-    }
-    val searchName = carToRetry(connection, AppSettings.wirelessCar(context))?.name
+    val displayState = if (state == HomeState.WIFI_OFF) HomeState.READY else state
+    val searchName = stringResource(R.string.nearby_your_car)
     // Poll hotspot status so the "turn on hotspot" hint can appear/disappear.
     var hotspotEnabled by remember { mutableStateOf(AppSettings.isHotspotEnabled(context)) }
     LaunchedEffect(Unit) {
@@ -224,9 +209,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
                 MenuHint(stringResource(R.string.menu_start_server))
             }
-            if (displayState == HomeState.NOT_FOUND) {
-                connection.suggestion?.let { found -> Spacer(Modifier.height(18.dp)); SuggestionTile(found.name) { startWireless(context, found.address, found.name) } }
-            }
+
             Spacer(Modifier.height(24.dp))
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -251,7 +234,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
                 Telltale(painterResource(R.drawable.ic_car), stringResource(R.string.tile_car), if (carConnected) Lamp.ON else Lamp.OFF)
             }
             Spacer(Modifier.height(16.dp))
-            HomeActions(displayState, connection, onOpenNearby, hotspotEnabled)
+            HomeActions(displayState, connection, hotspotEnabled)
             SendLogsLink()
         }
     }
@@ -262,36 +245,31 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
 private fun HomeActions(
     state: HomeState,
     connection: ConnectionSnapshot,
-    onOpenNearby: () -> Unit,
     hotspotEnabled: Boolean,
 ) {
     val context = LocalContext.current
     when (state) {
         HomeState.READY -> {
-            // Hotspot/LAN first: most head units (CarbitLink/EasyConnection) work
-            // over a shared Wi-Fi network or phone hotspot, not Wi-Fi Direct.
-            DashLink(stringResource(R.string.home_connect_lan)) { startLan(context) }
-            if (AppSettings.lanMode(context) && !hotspotEnabled) {
+            // "Connect without a cable" opens the LAN/hotspot link — the only
+            // wireless mode this fork supports (XL7 head units have no Wi-Fi Direct).
+            GlowButton(stringResource(R.string.home_connect_wireless), { startLan(context) })
+            if (!hotspotEnabled) {
                 Spacer(Modifier.height(4.dp))
                 AmberButton(stringResource(R.string.home_turn_on_hotspot), {
                     AppSettings.openHotspotSettings(context)
                 })
             }
-            Spacer(Modifier.height(4.dp))
-            GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
         }
-        HomeState.SEARCHING, HomeState.CONNECTING -> DashLink(stringResource(R.string.home_use_another_car), onOpenNearby)
-        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS) DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+        HomeState.SEARCHING, HomeState.CONNECTING -> {}
+        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS) DashLink(stringResource(R.string.home_disconnect), { stopLink(context) })
         HomeState.NEEDS_TAP -> AmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
         HomeState.NOT_FOUND -> {
-            GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_choose_car), onOpenNearby)
+            GlowButton(stringResource(R.string.home_try_again), { retryLan(context) })
         }
         HomeState.WIFI_OFF -> {
             AmberButton(stringResource(R.string.home_wifi_settings), { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) })
             Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_try_again)) { retryWireless(context, connection) }
+            DashLink(stringResource(R.string.home_try_again)) { retryLan(context) }
         }
     }
 }

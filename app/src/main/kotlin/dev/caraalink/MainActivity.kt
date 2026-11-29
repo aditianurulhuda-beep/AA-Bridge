@@ -18,19 +18,15 @@ import dev.caraalink.aa.AaSessionProbe
 import dev.caraalink.aa.AaTlsReceiver
 import dev.caraalink.aa.AaVersionProbe
 import dev.caraalink.service.UsbLinkForegroundService
-import dev.caraalink.connection.CarLink
-import dev.caraalink.connection.WirelessPhase
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.AboutScreen
-import dev.caraalink.ui.isCarConnected
 import dev.caraalink.ui.HelpScreen
 import dev.caraalink.ui.HomeScreen
-import dev.caraalink.ui.NearbyCarsScreen
 import dev.caraalink.ui.SettingsScreen
 import dev.caraalink.ui.SetupScreen
 import dev.caraalink.ui.theme.AaBridgeTheme
 
-enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT, NEARBY }
+enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT }
 
 /** The phone app: one Compose activity; also where Android sends the car's USB attach. */
 class MainActivity : ComponentActivity() {
@@ -62,22 +58,18 @@ class MainActivity : ComponentActivity() {
             AaBridgeTheme {
                 var screen by rememberSaveable { mutableStateOf(firstScreen) }
                 var fromSettings by rememberSaveable { mutableStateOf(false) }
-                var nearbyFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
                 val back = {
                     screen = when {
-                        screen == Screen.NEARBY -> nearbyFrom
                         fromSettings && (screen == Screen.HELP || screen == Screen.ABOUT) -> Screen.SETTINGS
                         else -> Screen.HOME
                     }
                     if (screen == Screen.HOME) fromSettings = false
                 }
-                val openNearby = { from: Screen -> nearbyFrom = from; screen = Screen.NEARBY }
                 BackHandler(enabled = screen != Screen.HOME && screen != Screen.SETUP) { back() }
                 when (screen) {
-                    Screen.SETUP -> SetupScreen(onDone = { screen = Screen.HOME }, onOpenNearby = { openNearby(Screen.SETUP) })
+                    Screen.SETUP -> SetupScreen(onDone = { screen = Screen.HOME })
                     Screen.HOME -> HomeScreen(
                         onOpenSettings = { screen = Screen.SETTINGS },
-                        onOpenNearby = { openNearby(Screen.HOME) },
                     )
                     Screen.SETTINGS -> SettingsScreen(
                         onBack = back,
@@ -86,7 +78,6 @@ class MainActivity : ComponentActivity() {
                     )
                     Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
                     Screen.ABOUT -> AboutScreen(onBack = back)
-                    Screen.NEARBY -> NearbyCarsScreen(onBack = back, onConnecting = { screen = Screen.HOME })
                 }
             }
         }
@@ -187,18 +178,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Opening the app connects to the remembered car; the cable and a running attempt both win.
-        // Without Nearby devices the scan can only fail; Home's Connect without a cable asks for it instead.
-        val canScan = checkSelfPermission(dev.caraalink.ui.NEARBY_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val snapshot = dev.caraalink.connection.ConnectionStateHolder.snapshot
-        val canConnect = snapshot.link == CarLink.NONE && !snapshot.phase.isCarConnected() && snapshot.wireless in setOf(
-            WirelessPhase.IDLE, WirelessPhase.NOT_FOUND, WirelessPhase.FAILED, WirelessPhase.WIFI_OFF,
-        )
-        val useLan = AppSettings.lanMode(this)
-        val hasRememberedCar = AppSettings.wirelessCar(this) != null
-        if (canScan && canConnect && (hasRememberedCar || useLan)) {
-            if (useLan) dev.caraalink.ui.startLan(this) else dev.caraalink.ui.startWireless(this)
-        }
+        // No auto-connect: LAN/hotspot is started explicitly with "Connect without a cable".
+        // Auto-starting caused repeated session churn that broke the car's connect-back.
     }
 
     /** The car's USB attach opens the app right as the driver sets off; no pop-up then. */
