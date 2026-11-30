@@ -1,3 +1,7 @@
+> **Repository ini sudah tidak dikembangkan.**
+>
+> Proyek dilanjutkan sebagai [AA-Bridge XL7](https://github.com/aditianurulhuda-beep/AA-Bridge-XL7), dengan dukungan Suzuki XL7 Indonesia dan rilis resmi pertama di sana.
+
 <p align="center">
   <img src="docs/logo.svg" alt="AA Bridge" width="480" />
 </p>
